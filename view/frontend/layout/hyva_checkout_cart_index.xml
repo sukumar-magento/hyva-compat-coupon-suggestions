@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<!--
+/**
+ * Copyright © Mage2Expert. All rights reserved.
+ *
+ * Hyvä renders the "Apply Discount Code" section in the order summary; the coupon list follows it there.
+ */
+-->
+<page xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:noNamespaceSchemaLocation="urn:magento:framework:View/Layout/etc/page_configuration.xsd">
+    <body>
+        <move element="mage2expert.coupon.suggestions" destination="cart.discount" after="checkout.cart.coupon"/>
+    </body>
+</page>

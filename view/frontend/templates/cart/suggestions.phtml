@@ -1,0 +1,226 @@
+<?php
+/**
+ * Copyright © Mage2Expert. All rights reserved.
+ */
+
+/**
+ * Hyvä version of the cart coupon list shell: same markup and AJAX list as the base module, with the
+ * RequireJS widget (js/cart-suggestions.js) replaced by plain JavaScript.
+ *
+ * @var \Magento\Framework\View\Element\Template $block
+ * @var \Magento\Framework\Escaper $escaper
+ * @var \Hyva\Theme\ViewModel\HyvaCsp $hyvaCsp
+ * @var \Mage2Expert\CouponSuggestions\ViewModel\Suggestions $viewModel
+ */
+$viewModel = $block->getData('view_model');
+if (!$viewModel->isEnabled()) {
+    return;
+}
+$config = $viewModel->getConfig();
+$widgetConfig = [
+    'expandDiscount' => $config->isExpandDiscount(),
+    'applyUrl' => $block->getUrl('checkout/cart/couponPost'),
+    'listUrl' => $block->getUrl('couponsuggestions/coupons/index', ['html' => 1]),
+    'copiedLabel' => (string)__('Copied!'),
+];
+?>
+<section class="m2e-cs" id="m2e-coupon-suggestions" hidden
+         style="<?= $escaper->escapeHtmlAttr($config->getStyleAttribute()) ?>"
+         aria-labelledby="m2e-cs-title"
+         aria-live="polite"
+         data-m2e-cs-config="<?= $escaper->escapeHtmlAttr(json_encode($widgetConfig)) ?>"></section>
+<script>
+    (() => {
+        'use strict';
+
+        const DISCOUNT_BLOCK = 'details.coupon-form';
+        const DISCOUNT_FORM = '#discount-coupon-form';
+
+        /**
+         * Show the list inside the discount section, right below the coupon form.
+         */
+        const relocate = (root) => {
+            const details = document.querySelector(DISCOUNT_BLOCK);
+            if (details) {
+                root.classList.add('m2e-cs--inline');
+                details.appendChild(root);
+            }
+        };
+
+        /**
+         * Open the collapsed "Apply Discount Code" section.
+         */
+        const expandDiscountBlock = () => {
+            const details = document.querySelector(DISCOUNT_BLOCK);
+            if (!details || details.open) {
+                return;
+            }
+            const data = window.Alpine && typeof Alpine.$data === 'function' ? Alpine.$data(details) : null;
+            if (data && 'showCouponForm' in data) {
+                data.showCouponForm = true;
+            } else {
+                details.open = true;
+            }
+        };
+
+        const setLoading = (root, button) => {
+            root.querySelectorAll('button').forEach((el) => { el.disabled = true; });
+            button.classList.add('is-loading');
+        };
+
+        /**
+         * Submit through the native discount form, like the base module, so reCAPTCHA keeps working.
+         * Hyvä posts the form with AJAX and re-renders the cart.
+         */
+        const submit = (config, code, remove) => {
+            const form = document.querySelector(DISCOUNT_FORM);
+            const input = form ? form.querySelector('[name="coupon_code"]') : null;
+
+            if (form && input) {
+                if (!remove) {
+                    input.disabled = false;
+                    input.value = code;
+                }
+                let removeInput = form.querySelector('[name="remove"]');
+                if (!removeInput) {
+                    removeInput = document.createElement('input');
+                    removeInput.type = 'hidden';
+                    removeInput.name = 'remove';
+                    form.appendChild(removeInput);
+                }
+                removeInput.value = remove ? '1' : '0';
+
+                if (typeof form.requestSubmit === 'function') {
+                    form.requestSubmit();
+                } else if (typeof hyva.postCart === 'function') {
+                    hyva.postCart(form);
+                } else {
+                    form.submit();
+                }
+
+                return;
+            }
+
+            hyva.postForm({
+                action: config.applyUrl,
+                data: {coupon_code: code, remove: remove ? '1' : '0'}
+            });
+        };
+
+        const copy = (config, button) => {
+            const done = () => {
+                button.classList.add('is-copied');
+                button.setAttribute('data-copied-label', config.copiedLabel);
+                setTimeout(() => button.classList.remove('is-copied'), 1400);
+            };
+            const code = button.dataset.m2eCsCopy;
+
+            if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(code).then(done);
+
+                return;
+            }
+
+            const area = document.createElement('textarea');
+            area.value = code;
+            area.style.position = 'fixed';
+            area.style.opacity = '0';
+            document.body.appendChild(area);
+            area.select();
+            document.execCommand('copy');
+            area.remove();
+            done();
+        };
+
+        const toggleMore = (root, button) => {
+            const expanded = button.getAttribute('aria-expanded') === 'true';
+            root.querySelectorAll('.m2e-cs-card.is-extra').forEach((card) => { card.hidden = expanded; });
+            button.setAttribute('aria-expanded', expanded ? 'false' : 'true');
+            const label = button.querySelector('[data-m2e-cs-more-label]');
+            if (label) {
+                label.textContent = expanded ? button.dataset.labelMore : button.dataset.labelLess;
+            }
+        };
+
+        const bind = (root, config) => {
+            root.addEventListener('click', (event) => {
+                const apply = event.target.closest('[data-m2e-cs-apply]');
+                const remove = event.target.closest('[data-m2e-cs-remove]');
+                const copyButton = event.target.closest('[data-m2e-cs-copy]');
+                const more = event.target.closest('[data-m2e-cs-more]');
+
+                if (apply) {
+                    setLoading(root, apply);
+                    submit(config, apply.dataset.m2eCsApply, false);
+                } else if (remove) {
+                    setLoading(root, remove);
+                    submit(config, '', true);
+                } else if (copyButton) {
+                    copy(config, copyButton);
+                } else if (more) {
+                    toggleMore(root, more);
+                }
+            });
+        };
+
+        /**
+         * Load the coupons valid for the cart after the page has loaded.
+         */
+        const load = (root, config) => {
+            fetch(config.listUrl, {
+                headers: {'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json'},
+                cache: 'no-store',
+                credentials: 'same-origin'
+            }).then((response) => {
+                if (!response.ok) {
+                    throw new Error(String(response.status));
+                }
+                return response.json();
+            }).then((response) => {
+                const html = response && typeof response.html === 'string' ? response.html.trim() : '';
+                if (!html) {
+                    root.remove();
+                    return;
+                }
+                root.innerHTML = html;
+                root.hidden = false;
+                if (config.expandDiscount) {
+                    expandDiscountBlock();
+                }
+            }).catch(() => root.remove());
+        };
+
+        const init = () => {
+            const root = document.getElementById('m2e-coupon-suggestions');
+            if (!root || root.dataset.m2eCsReady) {
+                return;
+            }
+            root.dataset.m2eCsReady = '1';
+
+            let config = {};
+            try {
+                config = JSON.parse(root.dataset.m2eCsConfig || '{}');
+            } catch (e) {
+                return;
+            }
+
+            relocate(root);
+            bind(root, config);
+            load(root, config);
+        };
+
+        // Deferred: when Hyvä re-renders the cart, this script runs before the new markup is in the page
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', init, {once: true});
+        } else {
+            setTimeout(init, 0);
+        }
+
+        // Hyvä re-renders the cart after coupon and qty updates
+        if (!window.m2eCouponSuggestionsBound) {
+            window.m2eCouponSuggestionsBound = true;
+            window.addEventListener('reload-customer-section-data', () => setTimeout(init, 0));
+        }
+    })();
+</script>
+<?php $hyvaCsp->registerInlineScript() ?>

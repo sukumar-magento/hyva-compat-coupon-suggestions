@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<!--
+/**
+ * Copyright © Mage2Expert. All rights reserved.
+ *
+ * "Coupon Code Section Position" = "Totals Section" on Hyvä: the discount section and the coupon list are
+ * shown between the estimated shipping block and the totals, as on Luma.
+ */
+-->
+<page xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:noNamespaceSchemaLocation="urn:magento:framework:View/Layout/etc/page_configuration.xsd">
+    <body>
+        <move element="checkout.cart.coupon" destination="cart.discount"/>
+        <move element="mage2expert.coupon.suggestions" destination="cart.discount" after="checkout.cart.coupon"/>
+        <move element="cart.discount" destination="cart.summary.before" after="checkout.cart.shipping"/>
+    </body>
+</page>
